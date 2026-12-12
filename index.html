@@ -1017,33 +1017,29 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
     const source = await response.text();
     const lines = source.split(/\r?\n/);
     const output = ['# Converted from Cessna X-Plane cockpit geometry', 'o Cessna_Cockpit'];
-    let vertexOffset = 0;
+    const indices = [];
     let vertices = 0;
-    let faces = 0;
     for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      if (trimmed.startsWith('VT ')) {
-        const values = trimmed.split(/\s+/).slice(1).map(Number);
-        if (values.length < 8 || values.some(Number.isNaN)) continue;
+      const [tag, ...fields] = line.trim().split(/\s+/);
+      if (tag === 'VT') {
+        const values = fields.map(Number);
+        if (values.length < 8 || !values.every(Number.isFinite)) throw new Error('invalid cockpit vertex');
         output.push(`v ${values[0]} ${values[1]} ${values[2]}`);
         output.push(`vn ${values[3]} ${values[4]} ${values[5]}`);
         output.push(`vt ${values[6]} ${values[7]}`);
         vertices++;
-      } else if (trimmed.startsWith('IDX10 ')) {
-        const indices = trimmed.split(/\s+/).slice(1).map(Number);
-        if (indices.length !== 10 || indices.some(Number.isNaN)) continue;
-        for (let i = 0; i < 8; i++) {
-          const tri = i % 2 ? [indices[i], indices[i + 2], indices[i + 1]] : [indices[i], indices[i + 1], indices[i + 2]];
-          output.push(`f ${tri.map(index => `${vertexOffset + index + 1}/${vertexOffset + index + 1}/${vertexOffset + index + 1}`).join(' ')}`);
-          faces++;
-        }
-      } else if (trimmed.startsWith('POINT_COUNTS ')) {
-        vertexOffset += vertices;
-        vertices = 0;
+      } else if (tag === 'IDX10' || tag === 'IDX') {
+        indices.push(...fields.map(Number));
       }
     }
-    if (!faces) throw new Error('cockpit contained no convertible geometry');
+    // X-Plane triangle triples can span two index records.
+    if (!indices.length || indices.length % 3 || indices.some(i => !Number.isInteger(i) || i < 0 || i >= vertices)) {
+      throw new Error('invalid cockpit triangles');
+    }
+    for (let i = 0; i < indices.length; i += 3) {
+      const tri = indices.slice(i, i + 3).map(index => index + 1);
+      output.push(`f ${tri.map(n => `${n}/${n}/${n}`).join(' ')}`);
+    }
     const blobUrl = URL.createObjectURL(new Blob([output.join('\n')], { type: 'text/plain' }));
     let result;
     try {
@@ -1105,6 +1101,7 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
     if (carVisual) { carVisual.dispose(false, false); carVisual = null; }
     if (cockpitVisual) { cockpitVisual.dispose(false, false); cockpitVisual = null; }
     gearMeshes = [];
+    rotor = null;
     clearLandingLights();
     plane.lights = false;
     if (key.startsWith('obj:')) {
@@ -1118,6 +1115,7 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
             ? await importOBJ(preset.url, preset.targetLen, false, preset.rotationY, preset)
             : await importOBJ(game.carSource, 4.4, game.flip);
           carVisual = imported.node;
+          gearMeshes = imported.gearMeshes;
           if (game.carChoice === 'heli') {
             rotor = new BABYLON.TransformNode('heliRotor', scene);
             rotor.parent = carVisual;
@@ -1127,11 +1125,12 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
           }
         }
       } catch (e) {
-        hudStatus('Could not load the colored model (' + e.message + '). Using the built-in car.');
-        carVisual = buildVehicleModel('car');
-        key = 'car';
+        // Keep flight controls and retry the external model on the next start.
+        key = preset?.flight ? game.carChoice : 'car';
+        console.warn('Using built-in ' + key + ' model', e);
+        carVisual = buildVehicleModel(key);
       }
-      if (game.carChoice === 'plane' && carVisual && key !== 'car') {
+      if (key === 'obj:plane') {
         try {
           cockpitVisual = await importCockpit();
         } catch (e) {
@@ -2045,7 +2044,7 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
   function placeCar(x, z, h) {
     car.x = x; car.z = z; car.h = h; car.v = 0; car.steer = 0; car.lat = 0;
     plane.y = 0; plane.vy = 0; plane.pitch = 0; plane.roll = 0; plane.flaps = 0; plane.gear = true; plane.spoil = false;
-    plane.grounded = false; plane.phase = 'ground'; plane.lights = false; plane.lastAltitudeFt = 0;
+    plane.phase = 'ground'; plane.lights = false; plane.lastAltitudeFt = 0;
     plane.heardCallouts.clear(); plane.sinkAlerted = false;
     if (isPlaneVehicle() && game.flightMode === 'approach') {
       car.v = 55; plane.y = 45; plane.vy = -2.8; plane.pitch = -0.05; plane.flaps = 2;
@@ -2054,6 +2053,7 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
       car.v = 65; plane.y = 180; plane.vy = 0; plane.pitch = 0.05; plane.gear = false;
       plane.phase = 'airborne'; plane.lastAltitudeFt = plane.y * 3.28084;
     }
+    plane.grounded = plane.y === 0;
     syncFlightControls();
     Object.assign(crash, { damage: 0, cooldown: 0, shake: 0, flash: 0, wrecked: false });
   }
@@ -2326,7 +2326,8 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
     }
     plane.y += plane.vy * dt;
     const onRunway = car.x >= RUNWAY.x0 && car.x <= RUNWAY.x1 && car.z >= RUNWAY.z0 && car.z <= RUNWAY.z1;
-    if (plane.y <= 0.12) {
+    // Small upward steps must accumulate even at high frame rates.
+    if (plane.y <= 0 || (plane.grounded && car.v < STALL)) {
       if (!plane.grounded && plane.vy < -1) {
         const severity = Math.abs(plane.vy) * 4 + Math.max(0, car.v - 35) * 0.15;
         if (!plane.gear) {
@@ -2343,7 +2344,7 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
         }
       }
       plane.y = 0;
-      plane.vy = Math.max(0, plane.vy);
+      plane.vy = 0;
       plane.grounded = true;
       plane.phase = 'ground';
       if (onRunway) {
@@ -2355,7 +2356,7 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
       plane.pitch = Math.min(plane.pitch, 0.12);
     } else {
       plane.grounded = false;
-      plane.phase = plane.y <= 120 && plane.gear ? 'approach' : 'airborne';
+      plane.phase = plane.y <= 120 && plane.gear && plane.vy < 0 ? 'approach' : 'airborne';
     }
     updateAltitudeCallouts();
     updatePAPI();
@@ -2881,6 +2882,7 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
       carRoot.rotation.z = isPlaneVehicle() ? -plane.roll : 0;
       walkRoot.position.set(player.x, 0, player.z);
       walkRoot.rotation.y = player.h;
+      if (cockpitVisual) cockpitVisual.setEnabled(game.cam === 'cockpit');
       carRoot.setEnabled(game.mode !== 'firstperson');
       walkRoot.setEnabled(game.mode === 'walk' && player.mode === 'walk');
       if (rotor && !rotor.isDisposed()) rotor.rotation.y += dt * 40;
