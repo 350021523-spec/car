@@ -410,7 +410,7 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
         dc.fillStyle = '#a7c8db'; dc.fillRect(x,y,30,6);
         dc.fillStyle = '#425770'; dc.fillRect(x+14,y,2,36);
         dc.fillStyle = '#bec8d0'; dc.fillRect(x-3,y+42,36,4);
-        lc.fillStyle = r() < 0.46 ? (r() < 0.5 ? '#ffd27a' : '#ffe8b0') : '#101010';
+        lc.fillStyle = r() < 0.46 ? (r() < 0.65 ? '#ffca77' : '#aad9ff') : '#101010';
         lc.fillRect(x, y, 14, 35); lc.fillRect(x+16,y,14,35);
       }
     }
@@ -502,7 +502,7 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
   const TIMES = {
     day:    { dir: [-0.45, -1, 0.5], sun: 1.0, hemi: 0.85, sky: [0.55, 0.74, 0.92], night: 0, label: 'Day' },
     sunset: { dir: [-0.95, -0.32, 0.25], sun: 0.9, hemi: 0.55, sky: [0.95, 0.55, 0.35], night: 0.25, label: 'Sunset' },
-    night:  { dir: [-0.2, -1, 0.2], sun: 0.0, hemi: 0.16, sky: [0.02, 0.03, 0.08], night: 1, label: 'Night' }
+    night:  { dir: [-0.2, -1, 0.2], sun: 0.32, hemi: 0.59, sky: [0.053, 0.096, 0.205], night: 1, label: 'Night' }
   };
   const WEATHERS = {
     clear:  { fog: 0.0007, grey: 0,    sunM: 1,    hemiM: 1,   rain: false, label: 'Clear' },
@@ -514,8 +514,81 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
   const GREY = [0.6, 0.62, 0.66];
   let sunDir = new V3(-0.45, -1, 0.5);
 
+  const lampBulb = mat('#ffedc5',0.12);
+  const streetPools = new BABYLON.StandardMaterial('street pools',scene);
+  const poolTex = new BABYLON.DynamicTexture('pool falloff',{width:128,height:128},scene,false);
+  {
+    const c=poolTex.getContext(),gradient=c.createRadialGradient(64,64,0,64,64,64);
+    gradient.addColorStop(0,'rgba(255,221,151,0.56)');
+    gradient.addColorStop(0.55,'rgba(255,208,123,0.24)');
+    gradient.addColorStop(1,'rgba(255,208,123,0)');
+    c.fillStyle=gradient;c.fillRect(0,0,128,128);
+    poolTex.hasAlpha=true;
+  }
+  poolTex.update();
+  streetPools.diffuseTexture=poolTex;
+  streetPools.useAlphaFromDiffuseTexture=true;
+  streetPools.disableLighting=true;
+  streetPools.emissiveTexture=poolTex;
+  streetPools.disableDepthWrite=true;
+  streetPools.alphaMode=BABYLON.Engine.ALPHA_ADD;
+  function streetLights() {
+    const steel=mat('#3f5368',0.35);
+    for (let x=-HALF;x<=HALF;x+=P) {
+      if(Math.abs(x)<RIVER_HALF+10) continue;
+      for (let z=-HALF+P/2;z<HALF;z+=P) {
+        if(inAirport(x,z)) continue;
+        const side=(Math.floor(x/P+z/P)%2===0)?1:-1;
+        detail(x+side*6.2,3.6,z,0.15,7.2,0.15,steel);
+        detail(x+side*5.1,7.2,z,2.35,0.14,0.14,steel);
+        detail(x+side*4,7.08,z,0.9,0.21,0.56,lampBulb);
+        detail(x+side*2,0.148,z,15,1,21,streetPools);
+        if (Math.abs(x)<=336 && Math.abs(z)<288) {
+          const crossZ=z+P/2;
+          for(let k=-4;k<=4;k+=2) detail(x+k,0.15,crossZ-7,1.05,0.02,2.4,mat('#dfe6ea',0.08));
+        }
+      }
+    }
+  }
+  function makeNightSky() {
+    const sky=BABYLON.MeshBuilder.CreateSphere('night sky',{
+      diameter:7400,segments:32,sideOrientation:BABYLON.Mesh.BACKSIDE
+    },scene);
+    sky.infiniteDistance=true;
+    sky.isPickable=false;
+    sky.applyFog=false;
+    const pos=sky.getVerticesData(BABYLON.VertexBuffer.PositionKind);
+    const uv=sky.getVerticesData(BABYLON.VertexBuffer.UVKind);
+    for(let i=0;i<uv.length/2;i++) uv[2*i+1]=0.5+Math.asin(clamp(pos[3*i+1]/3700,-1,1))/Math.PI;
+    sky.setVerticesData(BABYLON.VertexBuffer.UVKind,uv);
+    const tex=new BABYLON.DynamicTexture('stars',{width:2048,height:1024},scene,true);
+    const c=tex.getContext(), g=c.createLinearGradient(0,0,0,530);
+    g.addColorStop(0,'#020720'); g.addColorStop(0.74,'#0b193c');
+    g.addColorStop(0.93,'#233d68');g.addColorStop(1,'#5a5076');
+    c.fillStyle=g;c.fillRect(0,0,2048,1024);
+    const random=rng(8401);
+    for(let i=0;i<1350;i++) {
+      const x=random()*2048, y=100+random()*365;
+      c.fillStyle='rgba(204,231,255,'+(0.25+random()*0.7)+')';
+      c.fillRect(x,y,1+random(),1.3);
+    }
+    const moon=c.createRadialGradient(730,383,0,730,383,58);
+    moon.addColorStop(0,'#fffde8');moon.addColorStop(0.19,'#fffde8');
+    moon.addColorStop(0.21,'rgba(174,210,255,0.35)');moon.addColorStop(1,'rgba(137,184,255,0)');
+    c.fillStyle=moon;c.fillRect(670,323,120,120);tex.update(true);
+    sky.material=new BABYLON.StandardMaterial('night gradient',scene);
+    sky.material.disableLighting=true;
+    sky.material.emissiveTexture=tex;
+    sky.material.disableDepthWrite=true;
+    return sky;
+  }
+  let nightSky=null;
   function setNight(k) {
-    for (const m of facades) m.emissiveColor = C3(k * 0.95, k * 0.8, k * 0.45);
+    // Glow comes only from the window mask. A constant emissive color lights the entire wall.
+    for (const m of facades) m.emissiveTexture.level=k*0.84;
+    streetPools.alpha=k*0.65;
+    lampBulb.emissiveColor=C3(k,k*0.89,k*0.65);
+    if (waterMat) waterMat.emissiveColor=C3(0.015*k,0.061*k,0.11*k);
   }
   function applyEnv() {
     const T = TIMES[env.time], W = WEATHERS[env.weather];
@@ -527,7 +600,12 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
     sun.direction = sunDir;
     sun.intensity = T.sun * W.sunM;
     hemi.intensity = T.hemi * W.hemiM;
+    sun.diffuse=T.night>0.5 ? C3(0.64,0.77,1) : C3(1,1,1);
+    hemi.groundColor=T.night>0.5 ? C3(0.24,0.31,0.5) : C3(0.35,0.33,0.3);
     hemi.diffuse = T.night > 0.5 ? C3(0.6, 0.7, 1) : C3(1, 1, 1);
+    const clearNight=T.night===1 && env.weather==='clear';
+    if(clearNight && !nightSky) nightSky=makeNightSky();
+    if(nightSky) nightSky.setEnabled(clearNight);
     setNight(T.night);
     if (W.rain) rain.start(); else rain.stop();
     $('env').textContent = T.label + ' · ' + W.label;
@@ -679,6 +757,10 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
   let papiStatus = '', worldHalf = 700;
   let worldSpawn = [-96, 0];
   const carRoot = new BABYLON.TransformNode('carRoot', scene);
+  const headlights=new BABYLON.SpotLight('headlights',new V3(0,1.12,2.25),new V3(0,-0.13,1),0.96,2,scene);
+  headlights.parent=carRoot;
+  headlights.diffuse=C3(1,0.92,0.77);
+  headlights.range=48; headlights.intensity=2.4; headlights.setEnabled(false);
   const walkRoot = new BABYLON.TransformNode('walkRoot', scene);
   let carVisual = null, cockpitVisual = null, carKey = null;
   let playerVisual = null;
@@ -1333,7 +1415,7 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
     }
     carVisual.parent = carRoot;
     if (cockpitVisual) cockpitVisual.parent = carRoot;
-    if ((game.carChoice === 'plane' || game.carChoice === 'jet')) buildLandingLights();
+    if (game.carChoice==='plane' || game.carChoice==='jet') buildLandingLights();
     carKey = key;
   }
 
@@ -1427,7 +1509,9 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
   }
   function finishDetails() {
     for (const {material,signal,transforms} of detailGroups.values()) {
-      const mesh = BABYLON.MeshBuilder.CreateBox('districtTrim',{size:1},scene);
+      const mesh = material===streetPools
+        ? BABYLON.MeshBuilder.CreateGround('street glow',{width:1,height:1},scene)
+        : BABYLON.MeshBuilder.CreateBox('districtTrim',{size:1},scene);
       mesh.parent = world;
       mesh.material = material;
       mesh.thinInstanceSetBuffer('matrix',new Float32Array(transforms),16,true);
@@ -1643,7 +1727,7 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
           else part('lane', 0.25, 0.02, 5, s.x + off, 0.13, t, white, world);
         }
       }
-      // Stop inner rails before the turn. Only the city side needs a ramp gap.
+      // Stop the low curbs before the turn. Only the city side needs a ramp gap.
       const outward = Math.sign(s.horiz ? s.z : s.x);
       for (const side of [-1, 1]) {
         const o = side * (HW / 2 + 0.6);
@@ -1653,11 +1737,9 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
         for (const [a, b] of spans) {
           const len = b - a, mid = (a + b) / 2;
           if (s.horiz) {
-            part('barrier', len, 1.1, 0.6, mid, 0.55, s.z + o, concrete, world);
-            addCollider(mid, s.z + o, len, 0.8, 1.2);
+            part('low curb', len, 0.19, 0.6, mid, 0.095, s.z + o, concrete, world);
           } else {
-            part('barrier', 0.6, 1.1, len, s.x + o, 0.55, mid, concrete, world);
-            addCollider(s.x + o, mid, 0.8, len, 1.2);
+            part('low curb', 0.6, 0.19, len, s.x + o, 0.095, mid, concrete, world);
           }
         }
       }
@@ -1906,12 +1988,10 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
       }
     }
 
-    // river, quays, land-vehicle walls (split around the bridges), bridges
+    // Open banks allow vehicles to enter from any street.
     const concrete = mat('#9ca3af', 0.05), deck = mat('#4b5563', 0.05);
     buildRiver();
     for (const sx of [-1, 1]) part('quay', 3, 0.5, HALF-AIR.z1, sx * (RIVER_HALF + 1.5), 0.25, (HALF+AIR.z1)/2, concrete, world);
-    const zs = [AIR.z1, BRIDGE_Z[0] - 8, BRIDGE_Z[0] + 8, BRIDGE_Z[1] - 8, BRIDGE_Z[1] + 8, HALF];
-    for (let i = 0; i < zs.length; i += 2) addCollider(0, (zs[i] + zs[i + 1]) / 2, RIVER_HALF * 2, zs[i + 1] - zs[i], 0.5);
     for (const bz of BRIDGE_Z) {
       part('bridgeDeck', 2 * (RIVER_HALF + 4), 0.8, 16, 0, 6, bz, deck, world).receiveShadows = true;
       for (const sx of [-1, 1]) {
@@ -1985,6 +2065,7 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
         else addSignal(px, pz, 'speed', world, 0);
       }
     }
+    streetLights();
     finishDetails();
     spawnTraffic(rnd);
     spawnPedestrians(rnd);
@@ -2003,61 +2084,81 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
   // ---------- AI traffic ----------
   const TRAFFIC_KINDS = ['car', 'sports', 'van', 'truck', 'police', 'ambulance', 'car', 'car', 'bus'];
   function spawnPedestrians(rnd) {
-    const colours = ['#2563eb', '#dc2626', '#16a34a', '#f59e0b', '#9333ea', '#0891b2'];
-    for (let i = 0; i < 28; i++) {
-      const vertical = rnd() < 0.5;
-      const road = Math.floor(rnd() * (N + 1));
-      const roadPos = (road - N / 2) * P;
-      if (
-        Math.abs(roadPos) < RIVER_HALF + 12 ||
-        (vertical ? roadPos > AIR.x0 && roadPos < AIR.x1 : roadPos > AIR.z0 && roadPos < AIR.z1)
-      ) continue;
-      const side = rnd() < 0.5 ? -1 : 1;
-      let along = -HALF + rnd() * SPAN;
-      if (!vertical && Math.abs(along)<RIVER_HALF+5) along = RIVER_HALF+5;
-      const person = buildStickPerson(colours[i % colours.length], 0.8 + rnd() * 0.35);
-      person.root.parent = world;
-      person.root.position.set(vertical ? roadPos + side * 8 : along, 0, vertical ? along : roadPos + side * 8);
-      person.root.rotation.y = vertical ? (rnd() < 0.5 ? 0 : Math.PI) : (rnd() < 0.5 ? Math.PI / 2 : -Math.PI / 2);
-      pedestrians.push({
-        ...person,
-        vertical,
-        dir: rnd() < 0.5 ? -1 : 1,
-        speed: 0.8 + rnd() * 0.8,
-        phase: rnd() * TAU,
-        roadPos
-      });
+    const colours=['#2563eb','#f04c42','#159775','#f59e0b','#983ade','#20a7c8','#f1e2c0','#df6494'];
+    for (let i=0;i<176;i++) {
+      const center=i<144, bank=i%2 ? -1 : 1;
+      const x=bank*P*(2+Math.floor(rnd()*(center?5:12)));
+      const z=P*(Math.floor(rnd()*(center?10:19))-(center?5:6));
+      const person=buildStickPerson(colours[i%colours.length],0.79+rnd()*0.22);
+      person.root.parent=world;
+      const side=rnd()<0.5?-1:1;
+      const vertical=rnd()<0.6 || (Math.abs(x)===96 && bank<0);
+      const origin=vertical ? z : x;
+      const start=origin+8, end=origin+P-8;
+      const along=start+rnd()*(end-start);
+      person.root.position.set(vertical?x+side*7.1:along,0.09,vertical?along:z+side*7.1);
+      pedestrians.push({...person,start,end,vertical,dir:rnd()<0.5?-1:1,speed:0.9+rnd()*0.85,phase:rnd()*TAU});
+    }
+  }
+  function updatePedestrians(dt,t) {
+    const focus=player.mode==='walk'?player:car;
+    for (const p of pedestrians) {
+      const pos=p.root.position, axis=p.vertical?'z':'x';
+      pos[axis]+=p.dir*p.speed*dt;
+      if(pos[axis]>p.end || pos[axis]<p.start) {
+        pos[axis]=clamp(pos[axis],p.start,p.end);
+        p.dir*=-1;
+      }
+      const close=(pos.x-focus.x)**2+(pos.z-focus.z)**2<185**2;
+      if (p.visible!==close) {p.visible=close;p.root.setEnabled(close);}
+      if (!close) continue;
+      p.root.rotation.y=p.vertical?(p.dir>0?0:Math.PI):p.dir*Math.PI/2;
+      const stride=Math.sin(t*4.6*p.speed+p.phase)*0.55;
+      p.leftArm.rotation.x=stride; p.rightArm.rotation.x=-stride;
+      p.leftLeg.rotation.x=-stride; p.rightLeg.rotation.x=stride;
+      pos.y=0.09+Math.abs(stride)*0.05;
     }
   }
 
-  function updatePedestrians(dt, t) {
-    for (const p of pedestrians) {
-      const amount = p.vertical ? p.dir * p.speed * dt : 0;
-      const other = p.vertical ? 0 : p.dir * p.speed * dt;
-      if (p.vertical) p.root.position.z += amount;
-      else {
-        p.root.position.x += other;
-        if (Math.abs(p.root.position.x)<RIVER_HALF+4) {
-          p.dir *= -1;
-          p.root.position.x = Math.sign(p.root.position.x)*(RIVER_HALF+4);
-          p.root.rotation.y = p.dir*Math.PI/2;
+  function downtownTraffic(rnd) {
+    // Opposing lanes follow rectangular circuits on each bank, clear of the runway.
+    for(const bank of [-1,1]) for(let lane=0;lane<3;lane++) for(const dir of [-1,1]) {
+      const west=bank>0?96+lane*48:-336+lane*48;
+      const east=west+144;
+      const south=-240+lane*48, north=192+lane*48;
+      const inset=dir*2.7;
+      const corners=[[west+inset,south+inset],[west+inset,north-inset],
+        [east-inset,north-inset],[east-inset,south+inset]];
+      if(dir<0) corners.reverse();
+      const route=corners.map(([x,z],j)=>{
+        const [ex,ez]=corners[(j+1)%4], dx=ex-x,dz=ez-z;
+        return {x,z,dx,dz,len:Math.hypot(dx,dz),angle:Math.atan2(dx,dz)};
+      });
+      const length=route.reduce((n,r)=>n+r.len,0),speed=8+rnd()*4;
+      for(let j=0;j<9;j++) {
+        const root=new BABYLON.TransformNode('downtown car',scene);
+        root.parent=world;
+        const body=mat(CAR_HEX[Math.floor(rnd()*CAR_HEX.length)],0.5);
+        const van=j%4===1, taxi=j%4===2;
+        vpart('body',1.84,0.93,4.2,0,0.76,0,taxi?mat('#ffb626',0.45):body,root);
+        vpart('windows',1.68,van?0.91:0.61,van?3.25:2.42,0,1.43,-0.18,mat('#203549',0.8),root);
+        vpart('roof',1.72,0.13,van?3.3:2.45,0,van?1.92:1.75,-0.18,taxi?mat('#ffb626'):body,root);
+        if(taxi)vpart('taxi sign',0.7,0.24,0.32,0,1.93,0,lampBulb,root);
+        for(const side of [-1,1]){
+          vpart('front',0.41,0.2,0.07,side*0.62,0.86,2.11,lampBulb,root);
+          vpart('rear',0.41,0.21,0.07,side*0.62,0.86,-2.11,emissiveMat('#f82b30'),root);
+          for(const end of [-1,1]) {
+            const wheel=cyl('wheel',{diameter:0.7,height:0.23,tessellation:10},side*0.86,0.35,end*1.37,mat('#121720'),root);
+            wheel.rotation.z=Math.PI/2;
+          }
         }
+        traffic.push({kind:'downtown',root,route,length,s:(j+rnd()*0.35)*length/9,speed});
       }
-      if (p.root.position.x > HALF) p.root.position.x = -HALF;
-      if (p.root.position.x < -HALF) p.root.position.x = HALF;
-      if (p.root.position.z > HALF) p.root.position.z = -HALF;
-      if (p.root.position.z < -HALF) p.root.position.z = HALF;
-      const stride = Math.sin(t * 5 + p.phase) * 0.55;
-      p.leftArm.rotation.x = stride;
-      p.rightArm.rotation.x = -stride;
-      p.leftLeg.rotation.x = -stride;
-      p.rightLeg.rotation.x = stride;
-      p.torso.position.y = 1.25 + Math.abs(stride) * 0.025;
-      p.head.position.y = 1.85 + Math.abs(stride) * 0.025;
     }
   }
 
   function spawnTraffic(rnd) {
+    downtownTraffic(rnd);
     // cars driving up and down the vertical streets outside the airport and river
     for (let k = 0; k <= N; k++) {
       const off = (k - N / 2) * P;
@@ -2082,7 +2183,21 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
   }
   function updateTraffic(dt) {
     for (const t of traffic) {
-      if (t.kind === 'street') {
+      if (t.kind==='downtown') {
+        t.s=(t.s+dt*t.speed)%t.length;
+        let distance=t.s;
+        for(const leg of t.route) {
+          if(distance>leg.len){distance-=leg.len;continue;}
+          const f=distance/leg.len;
+          t.root.position.set(leg.x+leg.dx*f,0.1,leg.z+leg.dz*f);
+          t.root.rotation.y=leg.angle;
+          break;
+        }
+        const focus=player.mode==='walk'?player:car;
+        const close=(t.root.position.x-focus.x)**2+(t.root.position.z-focus.z)**2<310**2;
+        if(t.visible!==close){t.visible=close;t.root.setEnabled(close);}
+        if(!close)continue;
+      } else if (t.kind === 'street') {
         t.z += t.dir * t.speed * dt;
         if (t.z > HALF) t.z = -HALF;
         if (t.z < -HALF) t.z = HALF;
@@ -2098,8 +2213,9 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
       if (player.mode === 'vehicle' && !isPlaneVehicle() && vehKind !== 'heli' && vehKind !== 'boat') {
         const dx = car.x - t.root.position.x, dz = car.z - t.root.position.z;
         const d = Math.hypot(dx, dz);
-        if (d < 3 && d > 1e-6) {
-          const k = (3 - d) / d;
+        const gap=t.kind==='downtown'?2.28:3;
+        if (d < gap && d > 1e-6) {
+          const k = (gap - d) / d;
           car.x += dx * k; car.z += dz * k;
           contact(dx/d,dz/d,Math.sin(t.root.rotation.y)*t.speed,Math.cos(t.root.rotation.y)*t.speed,true);
         }
@@ -2359,8 +2475,15 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
       plane.phase = 'airborne'; plane.lastAltitudeFt = plane.y * 3.28084;
     }
     plane.grounded = plane.y === 0;
+    plane.lights=isPlaneVehicle() && env.time==='night';
+    for(const lens of landingLightMeshes) lens.setEnabled(plane.lights);
+    for(const light of landingLights) {
+      light.setEnabled(plane.lights);
+      light.intensity=plane.lights?2.8:0;
+    }
     syncFlightControls();
     for (const key in motion) motion[key] = 0;
+    motion.afloat=false;
     for (const f of effects) { f.life = 0; f.mesh.setEnabled(false); }
     hudStatus('');
     Object.assign(crash, { damage: 0, cooldown: 0, shake: 0, flash: 0, wrecked: false });
@@ -2440,7 +2563,7 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
     let nearest = null;
     const boat = vehKind === 'boat';
     for (const b of colliders) {
-      if (boat ? b.kind !== 'pier' : b.kind === 'pier') continue;
+      if ((boat || motion.afloat) ? b.kind !== 'pier' : b.kind === 'pier') continue;
       if (b.top <= y || b.bottom > y+0.2) continue;
       if (Math.max(previousX,car.x)+CAR_R<b.minX || Math.min(previousX,car.x)-CAR_R>b.maxX ||
           Math.max(previousZ,car.z)+CAR_R<b.minZ || Math.min(previousZ,car.z)-CAR_R>b.maxZ) continue;
@@ -2453,17 +2576,45 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
     car.z = previousZ+(car.z-previousZ)*t+nz*(depth+0.005);
     contact(nx,nz);
   }
-  function collidePonds() {
-    if (vehKind === 'boat') return;
-    for (const p of ponds) {
-      const dx = car.x - p.x, dz = car.z - p.z, d = Math.hypot(dx, dz);
-      const lim = p.r + 1;
-      if (d < lim && d > 1e-6) {
-        const k = lim / d;
-        car.x = p.x + dx * k; car.z = p.z + dz * k;
-        contact(dx/d,dz/d);
+  // Enter from the bank or drive off the deck. Stay below bridges when already afloat.
+  function waterAt(x,z,afloat) {
+    if (!river) return false;
+    if (Math.abs(x)<RIVER_HALF && z>AIR.z1 && z<HALF) {
+      return afloat || !BRIDGE_Z.some(bz=>Math.abs(z-bz)<8);
+    }
+    return ponds.some(p=>(x-p.x)**2+(z-p.z)**2<p.r*p.r);
+  }
+  function splash(count) {
+    for(let i=0;i<count;i++) {
+      const angle=i*TAU/count, dx=Math.sin(angle), dz=Math.cos(angle);
+      fleck('foam',car.x+dx,0.32,car.z+dz,dx*4,1+Math.random()*3,dz*4,0.7+Math.random()*0.55);
+    }
+  }
+  function updateSwim(dt) {
+    car.v += (throttle()*4.8-car.v*(0.38+0.08*Math.abs(car.v)+(held.Space?1.5:0)))*dt;
+    car.lat *= Math.exp(-3.2*dt);
+    car.h += steering()*1.14*(car.v < -0.2 ? -1 : 1)*dt;
+    motion.spin=0;
+    motion.pitch=smooth(motion.pitch,-0.014*car.v+0.04*Math.sin(waterTime*2),5,dt);
+    motion.roll=smooth(motion.roll,steering()*0.09+waveHeight(car.x,car.z),5,dt);
+    moveHorizontal(dt);
+    motion.wake+=Math.abs(car.v)*dt;
+    if (motion.wake>1.1) {
+      motion.wake=0;
+      for (const side of [-1,1]) {
+        const s=Math.sin(car.h), c=Math.cos(car.h);
+        fleck('foam',car.x+side*c-s,0.28,car.z-side*s-c,side*c,0.6,-side*s,1.2);
       }
     }
+  }
+  function roadVehicleHeight(x,z) {
+    if (motion.afloat && player.mode==='vehicle') return 0.05+waveHeight(x,z);
+    const ground=groundHeight(x,z);
+    if (!river) return ground;
+    const edge=Math.abs(Math.max(Math.abs(x),Math.abs(z))-RING_R);
+    const bump=0.22*clamp(1-Math.abs(edge-11.6)/1.45,0,1);
+    const quay=z>AIR.z1 && z<HALF ? 0.42*clamp(1-Math.abs(Math.abs(x)-71.5)/3,0,1) : 0;
+    return Math.max(ground,bump,quay);
   }
   function updateParking(dt) {
     if (isPlaneVehicle() || vehKind === 'heli' || vehKind === 'boat') return;
@@ -2536,7 +2687,7 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
     crash.cooldown = 0.32;
     crash.shake = clamp(impact / 22, 0.12, 1);
     crash.flash = 0.18;
-    const wet = vehKind==='boat';
+    const wet = vehKind==='boat' || motion.afloat;
     const height = wet ? 0.22 : (VEH[vehKind].flight ? plane.y : groundHeight(car.x,car.z))+0.7;
     for (let i=0;i<Math.min(26,impact*0.7);i++) {
       fleck(wet?'foam':'spark',car.x-nx*CAR_R,height,car.z-nz*CAR_R,
@@ -2607,7 +2758,7 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
   }
 
   // ground vehicle: speed-dependent steering, lateral tyre slip, grip, drift
-  const motion = { roll:0, pitch:0, spin:0, heave:0, vertical:0, rudder:0, wake:0 };
+  const motion = { afloat:false, roll:0, pitch:0, spin:0, heave:0, vertical:0, rudder:0, wake:0 };
   const smooth = (a,b,rate,dt) => a + (b-a) * (1-Math.exp(-rate*dt));
   const steering = () => Number(!!(held.KeyD || held.ArrowRight)) - Number(!!(held.KeyA || held.ArrowLeft));
   const throttle = () => Number(!!(held.KeyW || held.ArrowUp)) - Number(!!(held.KeyS || held.ArrowDown));
@@ -2820,15 +2971,22 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
       collideBoxes(0,previousX,previousZ);
       return;
     }
-    updateGround(dt);
+    if(motion.afloat) updateSwim(dt);
+    else updateGround(dt);
     if (game.mode === 'race' && arena) arenaLimit();
     else {
       car.x = clamp(car.x, -worldHalf, worldHalf);
       car.z = clamp(car.z, -worldHalf, worldHalf);
     }
-    collideBoxes(groundHeight(car.x, car.z), previousX, previousZ);
-    collidePonds();
-    updateParking(dt);
+    const wet=waterAt(car.x,car.z,motion.afloat);
+    if(wet!==motion.afloat) {
+      motion.afloat=wet;
+      splash(wet?26:10);
+      if(wet) {car.v*=0.68; car.lat*=0.4; motion.wake=0;}
+      hudStatus(wet?'Water drive · steer toward either bank to exit':'Back on land');
+    }
+    collideBoxes(wet?0:groundHeight(car.x,car.z),previousX,previousZ);
+    if(!wet) updateParking(dt);
   }
 
   // ---------- camera & HUD ----------
@@ -2859,7 +3017,7 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
       return;
     }
     const flying = isPlaneVehicle() || vehKind === 'heli';
-    const alt = flying ? plane.y : (vehKind === 'boat' ? 0.08+motion.heave : groundHeight(activeX, activeZ));
+    const alt = flying ? plane.y : (vehKind === 'boat' ? 0.08+motion.heave : roadVehicleHeight(activeX, activeZ));
     const preset = vehKind==='jet' ? {cockpit:{forward:22.9,height:4.4,side:-0.4}} : OBJ_PRESETS[vehKind];
     let desired, target, rate;
     if (game.cam==='side' && vehKind==='jet') {
@@ -2908,7 +3066,7 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
       target = new V3(activeX + fx * 3, alt + 1.2, activeZ + fz * 3);
       rate = 7;
     }
-    if (vehKind==='boat' && game.cam==='far' && [...BRIDGE_Z,-300,300].some(z=>Math.abs(activeZ-z)<35)) {
+    if ((vehKind==='boat'||motion.afloat) && game.cam==='far' && [...BRIDGE_Z,-300,300].some(z=>Math.abs(activeZ-z)<35)) {
       desired.y = Math.min(desired.y,3.6);
     }
     const k = 1 - Math.exp(-rate * dt);
@@ -2956,7 +3114,7 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
     $('impact').style.opacity = String(crash.flash*2.5);
     if (vehKind==='boat') $('alt').textContent = (env.weather==='rain'?'Choppy':'Calm')+' · '+Math.round((car.h*180/Math.PI%360+360)%360)+'° heading';
     if (player.mode==='vehicle' && !VEH[vehKind].flight && vehKind!=='boat') {
-      $('alt').textContent = (car.v < -0.2 ? 'Reverse' : held.Space ? 'Handbrake' : 'Drive')+' · '+(env.weather==='rain'?'Wet road':'Dry road');
+      $('alt').textContent = motion.afloat?'Water drive · W/S thrust · A/D steer':(car.v < -0.2 ? 'Reverse' : held.Space ? 'Handbrake' : 'Drive')+' · '+(env.weather==='rain'?'Wet road':'Dry road');
     }
     $('flash').textContent = (now - race.flashT < 2.5) ? race.flash : '';
     $('keysHelp').textContent = game.mode === 'walk' || game.mode === 'firstperson'
@@ -2989,12 +3147,12 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
         game.carChoice = 'car';
         syncCarButtons();
       }
-      if (game.mode === 'race' && ((game.carChoice === 'plane' || game.carChoice === 'jet') || game.carChoice === 'heli')) {
+      if (game.mode === 'race' && VEH[game.carChoice]?.flight) {
         setMsg('Planes and helicopters fly in open world only. Using a car for the race.');
         game.carChoice = 'car';
         syncCarButtons();
       }
-      if ((game.mode === 'walk' || game.mode === 'firstperson') && ((game.carChoice === 'plane' || game.carChoice === 'jet') || game.carChoice === 'heli' || game.carChoice === 'boat')) {
+      if ((game.mode === 'walk' || game.mode === 'firstperson') && (VEH[game.carChoice]?.flight || game.carChoice === 'boat')) {
         setMsg('Walk mode uses a road vehicle. Using a car.');
         game.carChoice = 'car';
         syncCarButtons();
@@ -3054,7 +3212,7 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
         } else {
           buildCity(game.world, null, 4000);
         }
-        if ((game.carChoice === 'plane' || game.carChoice === 'jet')) spawn = [game.flightMode === 'approach' ? -500 : -240, RUNWAY_Z, Math.PI / 2];
+        if (game.carChoice === 'plane' || game.carChoice === 'jet') spawn = [game.flightMode === 'approach' ? -500 : -240, RUNWAY_Z, Math.PI / 2];
         if (game.carChoice === 'heli') spawn = [-240, RUNWAY_Z, Math.PI / 2];
         if (game.carChoice === 'boat') spawn = [0, 0, 0];
         worldSpawn = [spawn[0], spawn[1]];
@@ -3351,8 +3509,9 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
       updateSignals(t);
       updateCamera(dt);
       const flying = isPlaneVehicle() || vehKind === 'heli';
-      const gy = flying ? plane.y+(vehKind==='jet'?0.49:0) : (vehKind === 'boat' ? 0.08+motion.heave : groundHeight(car.x, car.z));
+      const gy = flying ? plane.y+(vehKind==='jet'?0.49:0) : (vehKind === 'boat' ? 0.08+motion.heave : roadVehicleHeight(car.x, car.z));
       carRoot.position.set(car.x, gy, car.z);
+      headlights.setEnabled(!flying && player.mode==='vehicle' && env.time!=='day' && !crash.wrecked);
       carRoot.rotation.y = car.h;
       carRoot.rotation.x = flying ? -plane.pitch : motion.pitch;
       carRoot.rotation.z = flying ? -plane.roll : motion.roll;
