@@ -1498,15 +1498,19 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px
       const lx = s.horiz ? 2 * R + HW : HW, lz = s.horiz ? HW : 2 * R + HW;
       part('hwy', lx, 0.12, lz, s.x, 0.06, s.z, asph, world).receiveShadows = true;
       for (const off of [-HW / 4, 0, HW / 4]) {
-        for (let t = -R; t < R; t += 12) {
+        for (let t = -R + HW / 2 + 4; t < R - HW / 2 - 3; t += 12) {
           if (s.horiz) part('lane', 5, 0.02, 0.25, t, 0.13, s.z + off, white, world);
           else part('lane', 0.25, 0.02, 5, s.x + off, 0.13, t, white, world);
         }
       }
-      // barriers with a gap where the on-ramps join (|t| < 8)
+      // Stop inner rails before the turn. Only the city side needs a ramp gap.
+      const outward = Math.sign(s.horiz ? s.z : s.x);
       for (const side of [-1, 1]) {
         const o = side * (HW / 2 + 0.6);
-        for (const [a, b] of [[-R - 11, -8], [8, R + 11]]) {
+        const outer = side === outward;
+        const end = R + (outer ? Math.abs(o) : -Math.abs(o) - 3);
+        const spans = outer ? [[-end, end]] : [[-end, -8], [8, end]];
+        for (const [a, b] of spans) {
           const len = b - a, mid = (a + b) / 2;
           if (s.horiz) {
             part('barrier', len, 1.1, 0.6, mid, 0.55, s.z + o, concrete, world);
